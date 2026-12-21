@@ -1,0 +1,44 @@
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+android {
+    namespace 'com.kapalsurvivors.game'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.kapalsurvivors.game"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "0.1"
+        // HP modern hampir semua arm64
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    buildFeatures {
+        prefab true
+    }
+    sourceSets {
+        main {
+            // gambar sprite ikut masuk APK dari folder assets/ di akar proyek
+            assets.srcDirs += files('../../assets')
+        }
+    }
+}
+
+dependencies {
+    implementation libs.appcompat
+    implementation libs.material
+    implementation libs.games.activity
+}

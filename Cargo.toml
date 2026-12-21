@@ -1,0 +1,27 @@
+[package]
+name = "kapal_survivors"
+# cargo-ndk / Android butuh nomor versi, nilainya tidak penting.
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "kapal_survivors"
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+# Hanya fitur 2D + UI (tanpa 3D dan audio) supaya build cepat dan APK kecil.
+bevy = { version = "0.20", default-features = false, features = ["2d", "ui", "android-game-activity"] }
+
+# Saat dev di PC: kode sendiri ringan, Bevy dioptimasi penuh.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
