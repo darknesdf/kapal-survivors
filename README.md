@@ -25,7 +25,9 @@ Kapal menembak sendiri. Kamu cuma menggeser joystick, kumpulkan mutiara, naik le
 - Layar bergetar sebentar saat kapalmu kena hit.
 - Ranjau: ditebar di belakang kapal, meledak saat musuh lewat dan melukai area kecil.
 - Musuh kadang menjatuhkan hati merah: ambil untuk memulihkan nyawa.
-- Saat Kraken muncul, musuh biasa dikurangi dan semua tembakan memprioritaskan Kraken.
+- Saat Kraken muncul, musuh biasa dikurangi dan semua tembakan memprioritaskan Kraken. Kraken tidak pernah hilang walau kamu berlayar jauh, dan nyawanya tampil sebagai bar di atas layar.
+- Musuh saling menjauh, jadi tidak lagi menumpuk di satu titik.
+- Jeda: tombol II di pojok kanan atas, atau Esc / tombol Back. Sentuh layar untuk lanjut.
 
 ## Mengubah game
 
@@ -36,6 +38,7 @@ Kapal menembak sendiri. Kamu cuma menggeser joystick, kumpulkan mutiara, naik le
 | Seberapa ramai musuh | `spawn_enemies` (jeda muncul, jumlah per muncul) dan `MAX_ENEMIES` |
 | Hati (nyawa) | `HEART_CHANCE`, `HEART_HEAL` |
 | Kenyamanan joystick | `JOY_R`, `JOY_DEAD`, `JOY_FULL` |
+| Seberapa renggang musuh saling menjauh | `SEPARATION` (makin besar makin renggang, game makin sulit) |
 | Senjata dan upgrade | fungsi `weapons`, `anchors`, enum `Upgrade` |
 | Gambar | timpa file PNG di `assets/sprites/` (atau ubah `tools/make_sprites.py` lalu jalankan `python3 tools/make_sprites.py`) |
 
@@ -55,4 +58,6 @@ Butuh Rust terbaru (Bevy 0.20 minta 1.97.1 atau lebih baru).
 
 ## Belum ada (ide berikutnya)
 
-Suara, animasi gerak musuh, lebih banyak jenis musuh dan senjata lagi, simpan skor, menu utama.
+Suara, menu utama, simpan skor, daftar senjata di HUD, panah arah Kraken, bajak laut yang menembak, ukuran UI mengikuti kerapatan layar, animasi gerak musuh.
+
+Catatan: tombol Back Android belum diuji di HP sungguhan (tombol II di layar pasti jalan). `src/lib.rs.bak` = versi v4 sebelum perubahan ini.

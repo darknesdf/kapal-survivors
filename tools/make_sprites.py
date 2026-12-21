@@ -358,6 +358,26 @@ d.rectangle([5, 5, 6, 6], fill=c("#7a8594"))
 d.rectangle([7, 7, 8, 8], fill=c("#e03a3a"))
 save(ic, "icon_mine.png")
 
+# ---------------------------------------------------------------- ledakan ranjau (32x32)
+boom = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+bp = boom.load()
+for y in range(32):
+    for x in range(32):
+        dx, dy = x - 15.5, y - 15.5
+        r = math.hypot(dx, dy)
+        ang = math.atan2(dy, dx)
+        edge = 14.5 + 1.5 * math.sin(ang * 7)
+        if r < edge:
+            if r < edge * 0.35:
+                bp[x, y] = c("#fff6c8")
+            elif r < edge * 0.65:
+                bp[x, y] = c("#ffc83a")
+            elif r < edge * 0.88:
+                bp[x, y] = c("#ef7b2a")
+            else:
+                bp[x, y] = c("#a33a1a")
+save(boom, "boom.png")
+
 # ---------------------------------------------------------------- ikon aplikasi Android
 os.makedirs(os.path.join(HERE, "..", "android", "app", "src", "main", "res", "mipmap-xxxhdpi"), exist_ok=True)
 icon = Image.new("RGBA", (192, 192), BASE)

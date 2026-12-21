@@ -9,6 +9,7 @@ use bevy::{
     text::FontSize,
     window::PrimaryWindow,
 };
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 // ------------------------------------------------------------------ pengaturan
@@ -16,6 +17,8 @@ const VIEW_H: f32 = 180.0; // tinggi layar dalam "piksel game" (lebar ikut rasio
 const TILE: f32 = 32.0;
 const BG_W: i32 = 18;
 const BG_H: i32 = 9;
+const SEPARATION: f32 = 0.6; // seberapa renggang musuh saling menjauh (0 = boleh menumpuk, 1 = tidak boleh bersentuhan)
+const PAUSE_BTN: f32 = 40.0; // ukuran tombol jeda, piksel layar
 const JOY_R: f32 = 64.0; // jari-jari joystick, piksel layar
 const JOY_DEAD: f32 = 0.12; // di bawah ini dianggap diam
 const JOY_FULL: f32 = 0.75; // segini sudah kecepatan penuh
@@ -33,6 +36,7 @@ enum GameState {
     #[default]
     Playing,
     LevelUp,
+    Paused,
     GameOver,
     Victory,
 }
@@ -253,6 +257,7 @@ struct Art {
     kraken: Handle<Image>,
     crab: Handle<Image>,
     bolt: Handle<Image>,
+    boom: Handle<Image>,
     mine: Handle<Image>,
     ball: Handle<Image>,
     harpoon: Handle<Image>,
@@ -277,6 +282,7 @@ impl FromWorld for Art {
             kraken: ld("sprites/kraken.png"),
             crab: ld("sprites/crab.png"),
             bolt: ld("sprites/bolt.png"),
+            boom: ld("sprites/boom.png"),
             mine: ld("sprites/mine.png"),
             ball: ld("sprites/ball.png"),
             harpoon: ld("sprites/harpoon.png"),
@@ -373,6 +379,13 @@ struct Whirl {
 }
 
 #[derive(Component)]
+struct PauseUi;
+#[derive(Component)]
+struct BossRoot;
+#[derive(Component)]
+struct BossFill;
+
+#[derive(Component)]
 struct Mine {
     life: f32,
     arm: f32,
@@ -465,12 +478,21 @@ pub fn add_game(app: &mut App) {
                 gems,
                 level_check,
                 hud,
+                boss_bar,
             )
                 .chain()
                 .run_if(in_state(GameState::Playing)),
         )
         .add_systems(Update, joystick_visual)
         .add_systems(Update, flash_fx.run_if(in_state(GameState::Playing)))
+        .add_systems(
+            Update,
+            pause_input.run_if(|s: Res<State<GameState>>| {
+                matches!(s.get(), GameState::Playing | GameState::Paused)
+            }),
+        )
+        .add_systems(OnEnter(GameState::Paused), pause_enter)
+        .add_systems(OnExit(GameState::Paused), pause_exit)
         .add_systems(OnEnter(GameState::LevelUp), levelup_enter)
         .add_systems(Update, levelup_input.run_if(in_state(GameState::LevelUp)))
         .add_systems(OnEnter(GameState::GameOver), game_over_screen)
@@ -603,14 +625,63 @@ fn spawn_hud(commands: &mut Commands) {
         Node { position_type: PositionType::Absolute, left: Val::Px(10.0), top: Val::Px(32.0), ..default() },
         HudText,
     ));
+
+    // tombol jeda (pojok kanan atas)
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(10.0),
+                top: Val::Px(16.0),
+                width: Val::Px(PAUSE_BTN),
+                height: Val::Px(PAUSE_BTN),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+        ))
+        .with_children(|b| {
+            b.spawn((Text::new("II"), font(20.0), TextColor(Color::WHITE)));
+        });
+
+    // bar nyawa Kraken (tersembunyi sampai bos muncul)
+    commands
+        .spawn((
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                left: Val::Percent(30.0),
+                top: Val::Px(16.0),
+                width: Val::Percent(40.0),
+                height: Val::Px(12.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+            BossRoot,
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+                BackgroundColor(Color::srgb(0.65, 0.25, 0.85)),
+                BossFill,
+            ));
+        });
 }
 
 // ------------------------------------------------------------------ input
+/// Apakah titik sentuh ada di area tombol jeda (pojok kanan atas)?
+fn on_pause_btn(pos: Vec2, win_w: f32) -> bool {
+    pos.x > win_w - PAUSE_BTN - 24.0 && pos.y < PAUSE_BTN + 32.0
+}
+
 fn input_system(
     touches: Res<Touches>,
     keys: Res<ButtonInput<KeyCode>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     mut joy: ResMut<Joystick>,
 ) {
+    let win_w = windows.single().map(|w| w.width()).unwrap_or(f32::MAX);
     if let Some(id) = joy.id {
         if let Some(t) = touches.get_pressed(id) {
             joy.current = t.position();
@@ -620,7 +691,10 @@ fn input_system(
     }
     if joy.id.is_none() {
         // jari baru, atau jari yang masih menempel dari layar sebelumnya (mis. habis pilih kartu)
-        let t = touches.iter_just_pressed().next().or_else(|| touches.iter().next());
+        let t = touches
+            .iter_just_pressed()
+            .find(|t| !on_pause_btn(t.position(), win_w))
+            .or_else(|| touches.iter().find(|t| !on_pause_btn(t.position(), win_w)));
         if let Some(t) = t {
             joy.id = Some(t.id());
             joy.origin = t.position();
@@ -847,8 +921,49 @@ fn enemy_move(
     let Ok(ptf) = player.single() else { return };
     let pp = ptf.translation.truncate();
     let d = dt(&time);
-    for (mut tf, mut e, mut sprite) in &mut enemies {
+
+    // saling tolak: musuh tidak menumpuk jadi satu titik (Kraken tidak ikut)
+    let items: Vec<(Vec2, f32, bool)> = enemies
+        .iter()
+        .map(|(t, e, _)| (t.translation.truncate(), e.radius, e.kind == Kind::Kraken))
+        .collect();
+    let cell = |p: Vec2| ((p.x / 20.0).floor() as i32, (p.y / 20.0).floor() as i32);
+    let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for (i, (p, _, boss)) in items.iter().enumerate() {
+        if !*boss {
+            grid.entry(cell(*p)).or_default().push(i);
+        }
+    }
+    let mut pushes = vec![Vec2::ZERO; items.len()];
+    for (i, (p, r, boss)) in items.iter().enumerate() {
+        if *boss {
+            continue;
+        }
+        let (cx, cy) = cell(*p);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let Some(list) = grid.get(&(cx + dx, cy + dy)) else { continue };
+                for &j in list {
+                    if j == i {
+                        continue;
+                    }
+                    let (q, r2, _) = items[j];
+                    let delta = *p - q;
+                    let dist = delta.length();
+                    let min = (*r + r2) * SEPARATION;
+                    if dist < min {
+                        let n = if dist > 0.001 { delta / dist } else { Vec2::from_angle(i as f32 * 2.399) };
+                        pushes[i] += n * (min - dist);
+                    }
+                }
+            }
+        }
+    }
+    let ease = (12.0 * d).min(1.0) * 0.35;
+
+    for (idx, (mut tf, mut e, mut sprite)) in (&mut enemies).into_iter().enumerate() {
         let pos = tf.translation.truncate();
+        tf.translation += (pushes[idx] * ease).extend(0.0);
         let mut dir = (pp - pos).normalize_or_zero();
         if e.kind == Kind::Crab {
             // kepiting berjalan zig-zag
@@ -1190,7 +1305,7 @@ fn mines(
         }
         commands.spawn((
             Sprite {
-                image: art.whirl.clone(),
+                image: art.boom.clone(),
                 custom_size: Some(Vec2::splat(blast * 2.0)),
                 ..default()
             },
@@ -1281,7 +1396,7 @@ fn reap_enemies(
             if en.kind == Kind::Kraken {
                 next.set(GameState::Victory);
             }
-        } else if pos.distance(pp) > 700.0 {
+        } else if pos.distance(pp) > 700.0 && en.kind != Kind::Kraken {
             commands.entity(e).despawn();
         }
     }
@@ -1373,6 +1488,80 @@ fn hud(
     }
     if let Ok(mut n) = hp_fill.single_mut() {
         n.width = Val::Percent((p.hp / max_hp * 100.0).clamp(0.0, 100.0));
+    }
+}
+
+fn boss_bar(
+    enemies: Query<&Enemy>,
+    mut root: Query<&mut Node, (With<BossRoot>, Without<BossFill>)>,
+    mut fill: Query<&mut Node, (With<BossFill>, Without<BossRoot>)>,
+) {
+    let kraken = enemies.iter().find(|e| e.kind == Kind::Kraken);
+    if let Ok(mut r) = root.single_mut() {
+        r.display = if kraken.is_some() { Display::Flex } else { Display::None };
+    }
+    if let (Some(k), Ok(mut f)) = (kraken, fill.single_mut()) {
+        f.width = Val::Percent((k.hp / KRAKEN_HP * 100.0).clamp(0.0, 100.0));
+    }
+}
+
+// ------------------------------------------------------------------ jeda
+fn pause_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    touches: Res<Touches>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    state: Res<State<GameState>>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    let win_w = windows.single().map(|w| w.width()).unwrap_or(f32::MAX);
+    // Escape (PC) dan tombol Back (Android) menjeda / melanjutkan
+    let key = keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::BrowserBack);
+    let tap = touches.iter_just_pressed().next();
+    let on_btn = tap.map(|t| on_pause_btn(t.position(), win_w)).unwrap_or(false);
+    match state.get() {
+        GameState::Playing => {
+            if key || on_btn {
+                next.set(GameState::Paused);
+            }
+        }
+        GameState::Paused => {
+            if key || tap.is_some() || mouse.just_pressed(MouseButton::Left) {
+                next.set(GameState::Playing);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn pause_enter(mut commands: Commands, mut joy: ResMut<Joystick>) {
+    *joy = Joystick::default();
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(12.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.05, 0.12, 0.7)),
+            PauseUi,
+        ))
+        .with_children(|p| {
+            p.spawn((Text::new("JEDA"), font(34.0), TextColor(Color::srgb(1.0, 0.9, 0.4))));
+            p.spawn((Text::new("Sentuh layar untuk lanjut"), font(18.0), TextColor(Color::WHITE)));
+        });
+}
+
+fn pause_exit(mut commands: Commands, ui: Query<Entity, With<PauseUi>>) {
+    for e in &ui {
+        commands.entity(e).despawn();
     }
 }
 
@@ -1652,7 +1841,7 @@ mod tests {
         add_game(&mut app);
         app.add_systems(
             Update,
-            inject.before(input_system).before(levelup_input).before(end_input),
+            inject.before(input_system).before(levelup_input).before(end_input).before(pause_input),
         );
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app
@@ -1870,6 +2059,69 @@ mod tests {
         }
         run(&mut app, 3);
         assert_eq!(state(&app), GameState::Victory);
+    }
+
+    #[test]
+    fn kraken_tidak_hilang_kalau_ditinggal_jauh() {
+        let mut app = test_app();
+        run(&mut app, 3);
+        app.world_mut().resource_mut::<Run>().time = BOSS_TIME;
+        run(&mut app, 3);
+        {
+            let mut q = app.world_mut().query_filtered::<&mut Transform, With<Player>>();
+            for mut t in q.iter_mut(app.world_mut()) {
+                t.translation.x = 3000.0;
+            }
+        }
+        run(&mut app, 5);
+        let mut q = app.world_mut().query::<&Enemy>();
+        assert!(q.iter(app.world()).any(|e| e.kind == Kind::Kraken), "Kraken hilang saat ditinggal jauh");
+    }
+
+    #[test]
+    fn musuh_tidak_menumpuk_di_satu_titik() {
+        let mut app = test_app();
+        run(&mut app, 3);
+        for _ in 0..12 {
+            app.world_mut().spawn((
+                Sprite::from_image(Handle::<Image>::default()),
+                Transform::from_xyz(150.0, 150.0, 3.0),
+                Enemy { kind: Kind::Jelly, hp: 9999.0, speed: 0.0, dmg: 0.0, radius: 6.0, xp: 1, flash: 0.0, hit_cd: 0.0, phase: 0.0 },
+                GameEntity,
+            ));
+        }
+        run(&mut app, 90);
+        let mut q = app.world_mut().query::<(&Enemy, &Transform)>();
+        let pts: Vec<Vec2> = q
+            .iter(app.world())
+            .filter(|(e, _)| e.hp > 9000.0)
+            .map(|(_, t)| t.translation.truncate())
+            .collect();
+        assert_eq!(pts.len(), 12);
+        let mut min = f32::MAX;
+        for i in 0..pts.len() {
+            for j in (i + 1)..pts.len() {
+                min = min.min(pts[i].distance(pts[j]));
+            }
+        }
+        assert!(min > 6.0, "musuh masih menumpuk, jarak terdekat {min}");
+    }
+
+    #[test]
+    fn jeda_menghentikan_waktu_lalu_lanjut() {
+        let mut app = test_app();
+        run(&mut app, 10);
+        app.world_mut().resource_mut::<Press>().0 = Some(KeyCode::Escape);
+        run(&mut app, 3);
+        assert_eq!(state(&app), GameState::Paused);
+        assert_eq!(count::<PauseUi>(&mut app), 1);
+        let t0 = app.world().resource::<Run>().time;
+        run(&mut app, 60);
+        assert_eq!(app.world().resource::<Run>().time, t0, "waktu masih jalan saat jeda");
+        app.world_mut().resource_mut::<Press>().0 = Some(KeyCode::Escape);
+        run(&mut app, 3);
+        assert_eq!(state(&app), GameState::Playing);
+        assert_eq!(count::<PauseUi>(&mut app), 0);
     }
 
     #[test]
