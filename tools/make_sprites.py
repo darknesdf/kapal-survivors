@@ -378,6 +378,39 @@ for y in range(32):
                 bp[x, y] = c("#a33a1a")
 save(boom, "boom.png")
 
+# ---------------------------------------------------------------- pedang: kibasan, ombak, ikon
+def crescent(w, h, outer, inner, colors):
+    """Bulan sabit menghadap ke atas. outer/inner = (cx, cy, r). colors = (tepi, badan, gelap)."""
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    px = img.load()
+    for y in range(h):
+        for x in range(w):
+            ox, oy, orr = outer
+            ix, iy, ir = inner
+            do = ((x - ox) ** 2 + (y - oy) ** 2) ** 0.5
+            di = ((x - ix) ** 2 + (y - iy) ** 2) ** 0.5
+            if do <= orr and di > ir:
+                edge = orr - do
+                if edge < 1.6:
+                    px[x, y] = c(colors[0])
+                elif di - ir < 2.0:
+                    px[x, y] = c(colors[2])
+                else:
+                    px[x, y] = c(colors[1])
+    return img
+
+save(crescent(40, 20, (19.5, 19.5, 19.5), (19.5, 25.0, 17.0), ("#ffffff", "#bfe3ff", "#7fb8e8")), "slash.png")
+save(crescent(24, 12, (11.5, 11.5, 11.5), (11.5, 16.5, 10.0), ("#ffffff", "#7cc8f0", "#3a93c2")), "wave.png")
+
+ic = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+d = ImageDraw.Draw(ic)
+d.line([(13, 2), (5, 10)], fill=c("#7a8594"), width=4)
+d.line([(13, 2), (5, 10)], fill=c("#e3e9f0"), width=2)
+d.line([(3, 7), (8, 12)], fill=c("#d6a93a"), width=2)
+d.line([(5, 10), (2, 13)], fill=c("#6b3f1d"), width=2)
+d.rectangle([1, 13, 2, 14], fill=c("#d6a93a"))
+save(ic, "icon_sword.png")
+
 # ---------------------------------------------------------------- ikon aplikasi Android
 os.makedirs(os.path.join(HERE, "..", "android", "app", "src", "main", "res", "mipmap-xxxhdpi"), exist_ok=True)
 icon = Image.new("RGBA", (192, 192), BASE)

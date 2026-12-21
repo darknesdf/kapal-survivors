@@ -15,12 +15,13 @@ Kapal menembak sendiri. Kamu cuma menggeser joystick, kumpulkan mutiara, naik le
 - Sentuh dan geser di mana saja: joystick muncul di situ dan diam di titik itu. Geser jari makin jauh = kapal makin cepat.
 - Setelah memilih kartu level up, jari yang masih menempel langsung jadi joystick.
 - Tembak otomatis.
+- LARI: tombol di pojok kanan bawah (Shift di PC). Kapal melaju 1,7x selama 1 detik, jeda 4,5 detik. Kalau joystick diam, kapal melaju lurus ke depan.
 - Level up: sentuh salah satu dari 3 kartu.
 - PC (buat coba): WASD / panah, angka 1-3 untuk kartu, Spasi untuk main ulang.
 
 ## Isi game
 
-- Senjata: Meriam, Harpun, Jangkar (berputar), Pusaran, Petir (menyambar musuh acak). Pasif: Layar (cepat), Lambung (nyawa), Jaring (tarik mutiara). Maksimal level 6 (pasif 5).
+- Senjata: Pedang (mengibas busur di depan kapal, lalu melepas ombak yang menembus musuh; level 4 ke atas ombak juga ke belakang), Meriam, Harpun, Jangkar (berputar), Pusaran, Petir (menyambar musuh acak). Pasif: Layar (cepat), Lambung (nyawa), Jaring (tarik mutiara). Maksimal level 6 (pasif 5).
 - Musuh: Ubur-ubur, Hiu (menit 0:25), Kepiting zig-zag (menit 0:45), Kapal bajak laut (menit 1:10), boss Kraken (menit 4:00; persen nyawanya tampil di HUD).
 - Layar bergetar sebentar saat kapalmu kena hit.
 - Ranjau: ditebar di belakang kapal, meledak saat musuh lewat dan melukai area kecil.
@@ -28,6 +29,10 @@ Kapal menembak sendiri. Kamu cuma menggeser joystick, kumpulkan mutiara, naik le
 - Saat Kraken muncul, musuh biasa dikurangi dan semua tembakan memprioritaskan Kraken. Kraken tidak pernah hilang walau kamu berlayar jauh, dan nyawanya tampil sebagai bar di atas layar.
 - Musuh saling menjauh, jadi tidak lagi menumpuk di satu titik.
 - Jeda: tombol II di pojok kanan atas, atau Esc / tombol Back. Sentuh layar untuk lanjut.
+
+## Suara
+
+Efek suara dibuat dengan skrip: `python3 tools/make_sounds.py` (hasilnya di `assets/sfx/*.wav`, semuanya buatan sendiri). Fitur Cargo `sound` aktif secara default. Build tanpa suara: `cargo build --no-default-features`. Volume dan jeda tiap bunyi ada di fungsi `Snd::tune`.
 
 ## Mengubah game
 
@@ -38,6 +43,8 @@ Kapal menembak sendiri. Kamu cuma menggeser joystick, kumpulkan mutiara, naik le
 | Seberapa ramai musuh | `spawn_enemies` (jeda muncul, jumlah per muncul) dan `MAX_ENEMIES` |
 | Hati (nyawa) | `HEART_CHANCE`, `HEART_HEAL` |
 | Kenyamanan joystick | `JOY_R`, `JOY_DEAD`, `JOY_FULL` |
+| Boost lari | `BOOST_TIME`, `BOOST_CD`, `BOOST_MULT` |
+| Pedang | fungsi `sword` (jeda, jangkauan, damage, jumlah ombak) |
 | Seberapa renggang musuh saling menjauh | `SEPARATION` (makin besar makin renggang, game makin sulit) |
 | Senjata dan upgrade | fungsi `weapons`, `anchors`, enum `Upgrade` |
 | Gambar | timpa file PNG di `assets/sprites/` (atau ubah `tools/make_sprites.py` lalu jalankan `python3 tools/make_sprites.py`) |

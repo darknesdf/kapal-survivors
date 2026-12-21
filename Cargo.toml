@@ -10,8 +10,13 @@ name = "kapal_survivors"
 crate-type = ["lib", "cdylib"]
 
 [dependencies]
-# Hanya fitur 2D + UI (tanpa 3D dan audio) supaya build cepat dan APK kecil.
+# Hanya fitur 2D + UI (tanpa 3D) supaya build cepat dan APK kecil. Suara ada di fitur "sound" di bawah.
 bevy = { version = "0.20", default-features = false, features = ["2d", "ui", "android-game-activity"] }
+
+[features]
+default = ["sound"]
+# Efek suara (WAV). Matikan dengan --no-default-features kalau mau build tanpa suara.
+sound = ["bevy/bevy_audio", "bevy/wav"]
 
 # Saat dev di PC: kode sendiri ringan, Bevy dioptimasi penuh.
 [profile.dev]

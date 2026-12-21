@@ -22,6 +22,10 @@ const PAUSE_BTN: f32 = 40.0; // ukuran tombol jeda, piksel layar
 const JOY_R: f32 = 64.0; // jari-jari joystick, piksel layar
 const JOY_DEAD: f32 = 0.12; // di bawah ini dianggap diam
 const JOY_FULL: f32 = 0.75; // segini sudah kecepatan penuh
+const BOOST_TIME: f32 = 1.0; // lama boost lari, detik
+const BOOST_CD: f32 = 4.5; // jeda sampai boost bisa dipakai lagi (dihitung sejak boost mulai)
+const BOOST_MULT: f32 = 1.7; // pengali kecepatan saat boost
+const BOOST_BTN: f32 = 76.0; // ukuran tombol LARI, piksel layar
 const MAX_ENEMIES: usize = 200;
 const HEART_CHANCE: f32 = 0.006; // peluang tiap musuh mati menjatuhkan hati (nyawa)
 const HEART_HEAL: f32 = 18.0;
@@ -88,6 +92,9 @@ struct Run {
     whirl_cd: f32,
     bolt_cd: f32,
     mine_cd: f32,
+    sword_cd: f32,
+    boost: f32,    // sisa detik boost yang sedang jalan
+    boost_cd: f32, // sisa detik sampai boost siap
     swarm: u8,   // gelombang hiu yang sudah lewat
     warn: f32,   // sisa detik peringatan gelombang di HUD
     shake: f32,  // sisa detik layar bergetar
@@ -115,6 +122,9 @@ impl Default for Run {
             whirl_cd: 1.0,
             bolt_cd: 1.0,
             mine_cd: 1.5,
+            sword_cd: 1.0,
+            boost: 0.0,
+            boost_cd: 0.0,
             swarm: 0,
             warn: 0.0,
             shake: 0.0,
@@ -133,6 +143,7 @@ struct Build {
     whirl: u8,
     bolt: u8,
     mine: u8,
+    sword: u8,
     sail: u8,
     hull: u8,
     net: u8,
@@ -140,7 +151,7 @@ struct Build {
 
 impl Default for Build {
     fn default() -> Self {
-        Self { cannon: 1, harpoon: 0, anchor: 0, whirl: 0, bolt: 0, mine: 0, sail: 0, hull: 0, net: 0 }
+        Self { cannon: 1, harpoon: 0, anchor: 0, whirl: 0, bolt: 0, mine: 0, sword: 0, sail: 0, hull: 0, net: 0 }
     }
 }
 
@@ -161,10 +172,11 @@ enum Upgrade {
     Net,
     Bolt,
     Mine,
+    Sword,
 }
 
 impl Upgrade {
-    const ALL: [Upgrade; 9] = [
+    const ALL: [Upgrade; 10] = [
         Upgrade::Cannon,
         Upgrade::Harpoon,
         Upgrade::Anchor,
@@ -174,6 +186,7 @@ impl Upgrade {
         Upgrade::Net,
         Upgrade::Bolt,
         Upgrade::Mine,
+        Upgrade::Sword,
     ];
 
     fn index(self) -> usize {
@@ -190,6 +203,7 @@ impl Upgrade {
             Upgrade::Net => "Jaring",
             Upgrade::Bolt => "Petir",
             Upgrade::Mine => "Ranjau",
+            Upgrade::Sword => "Pedang",
         }
     }
     fn desc(self) -> &'static str {
@@ -203,6 +217,7 @@ impl Upgrade {
             Upgrade::Net => "Tarik mutiara dari jarak lebih jauh",
             Upgrade::Bolt => "Petir menyambar musuh acak di sekitarmu",
             Upgrade::Mine => "Ranjau ditebar di belakang kapal dan meledak saat musuh lewat",
+            Upgrade::Sword => "Pedang mengibas dan melepas ombak yang menembus musuh",
         }
     }
     fn max(self) -> u8 {
@@ -222,6 +237,7 @@ impl Upgrade {
             Upgrade::Net => b.net,
             Upgrade::Bolt => b.bolt,
             Upgrade::Mine => b.mine,
+            Upgrade::Sword => b.sword,
         }
     }
     fn apply(self, b: &mut Build) {
@@ -235,6 +251,7 @@ impl Upgrade {
             Upgrade::Net => b.net += 1,
             Upgrade::Bolt => b.bolt += 1,
             Upgrade::Mine => b.mine += 1,
+            Upgrade::Sword => b.sword += 1,
         }
     }
 }
@@ -259,6 +276,8 @@ struct Art {
     bolt: Handle<Image>,
     boom: Handle<Image>,
     mine: Handle<Image>,
+    wave: Handle<Image>,
+    slash: Handle<Image>,
     ball: Handle<Image>,
     harpoon: Handle<Image>,
     anchor: Handle<Image>,
@@ -284,6 +303,8 @@ impl FromWorld for Art {
             bolt: ld("sprites/bolt.png"),
             boom: ld("sprites/boom.png"),
             mine: ld("sprites/mine.png"),
+            wave: ld("sprites/wave.png"),
+            slash: ld("sprites/slash.png"),
             ball: ld("sprites/ball.png"),
             harpoon: ld("sprites/harpoon.png"),
             anchor: ld("sprites/anchor.png"),
@@ -307,6 +328,7 @@ impl FromWorld for Art {
                 ld("sprites/icon_net.png"),
                 ld("sprites/icon_bolt.png"),
                 ld("sprites/icon_mine.png"),
+                ld("sprites/icon_sword.png"),
             ],
         }
     }
@@ -378,8 +400,100 @@ struct Whirl {
     dmg: f32,
 }
 
+/// Jenis efek suara. Sistem game cukup memasukkannya ke SfxQueue; yang memutar ada di mod sound.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Snd {
+    Shoot,
+    Harpoon,
+    Whirl,
+    Bolt,
+    Boom,
+    Sword,
+    Kill,
+    Pickup,
+    Heal,
+    Hurt,
+    LevelUp,
+    Boost,
+    Click,
+    Win,
+    Lose,
+}
+
+#[cfg_attr(not(feature = "sound"), allow(dead_code))]
+impl Snd {
+    const ALL: [Snd; 15] = [
+        Snd::Shoot,
+        Snd::Harpoon,
+        Snd::Whirl,
+        Snd::Bolt,
+        Snd::Boom,
+        Snd::Sword,
+        Snd::Kill,
+        Snd::Pickup,
+        Snd::Heal,
+        Snd::Hurt,
+        Snd::LevelUp,
+        Snd::Boost,
+        Snd::Click,
+        Snd::Win,
+        Snd::Lose,
+    ];
+    /// nama file di assets/sfx/ (tanpa .wav)
+    fn file(self) -> &'static str {
+        match self {
+            Snd::Shoot => "shoot",
+            Snd::Harpoon => "harpoon",
+            Snd::Whirl => "whirl",
+            Snd::Bolt => "bolt",
+            Snd::Boom => "boom",
+            Snd::Sword => "sword",
+            Snd::Kill => "kill",
+            Snd::Pickup => "pickup",
+            Snd::Heal => "heal",
+            Snd::Hurt => "hurt",
+            Snd::LevelUp => "levelup",
+            Snd::Boost => "boost",
+            Snd::Click => "click",
+            Snd::Win => "win",
+            Snd::Lose => "lose",
+        }
+    }
+    /// (volume, jeda minimum antar bunyi sejenis dalam detik)
+    fn tune(self) -> (f32, f32) {
+        match self {
+            Snd::Shoot => (0.30, 0.07),
+            Snd::Harpoon => (0.40, 0.10),
+            Snd::Whirl => (0.35, 0.15),
+            Snd::Bolt => (0.45, 0.10),
+            Snd::Boom => (0.55, 0.08),
+            Snd::Sword => (0.45, 0.10),
+            Snd::Kill => (0.22, 0.06),
+            Snd::Pickup => (0.20, 0.05),
+            Snd::Heal => (0.45, 0.10),
+            Snd::Hurt => (0.60, 0.15),
+            Snd::LevelUp => (0.55, 0.20),
+            Snd::Boost => (0.45, 0.20),
+            Snd::Click => (0.40, 0.05),
+            Snd::Win => (0.60, 0.50),
+            Snd::Lose => (0.60, 0.50),
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+struct SfxQueue(Vec<Snd>);
+
 #[derive(Component)]
 struct PauseUi;
+#[derive(Component)]
+struct BoostBtn;
+#[derive(Component)]
+struct BoostCool;
+#[derive(Component)]
+struct BoostText;
+#[derive(Component)]
+struct LoadoutRoot;
 #[derive(Component)]
 struct BossRoot;
 #[derive(Component)]
@@ -456,6 +570,7 @@ pub fn add_game(app: &mut App) {
         .init_resource::<Build>()
         .init_resource::<Joystick>()
         .init_resource::<Art>()
+        .init_resource::<SfxQueue>()
         .init_state::<GameState>()
         .add_systems(Startup, setup)
         .add_systems(
@@ -473,6 +588,7 @@ pub fn add_game(app: &mut App) {
                 whirls,
                 bolts,
                 mines,
+                sword,
                 contact_damage,
                 reap_enemies,
                 gems,
@@ -483,7 +599,7 @@ pub fn add_game(app: &mut App) {
                 .chain()
                 .run_if(in_state(GameState::Playing)),
         )
-        .add_systems(Update, joystick_visual)
+        .add_systems(Update, (joystick_visual, boost_ui, loadout_ui))
         .add_systems(Update, flash_fx.run_if(in_state(GameState::Playing)))
         .add_systems(
             Update,
@@ -503,6 +619,7 @@ pub fn add_game(app: &mut App) {
                 matches!(s.get(), GameState::GameOver | GameState::Victory)
             }),
         );
+    sound::plugin(app);
 }
 
 fn font(size: f32) -> TextFont {
@@ -645,6 +762,53 @@ fn spawn_hud(commands: &mut Commands) {
             b.spawn((Text::new("II"), font(20.0), TextColor(Color::WHITE)));
         });
 
+    // tombol LARI (pojok kanan bawah)
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(36.0),
+                bottom: Val::Px(36.0),
+                width: Val::Px(BOOST_BTN),
+                height: Val::Px(BOOST_BTN),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.10, 0.45, 0.70, 0.75)),
+            BoostBtn,
+        ))
+        .with_children(|b| {
+            // penutup gelap yang menyusut sampai boost siap lagi
+            b.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    bottom: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(0.0),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+                BoostCool,
+            ));
+            b.spawn((Text::new("LARI"), font(22.0), TextColor(Color::WHITE), BoostText));
+        });
+
+    // ikon senjata yang sedang dipakai (diisi loadout_ui)
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            right: Val::Px(60.0),
+            top: Val::Px(16.0),
+            flex_direction: FlexDirection::Row,
+            column_gap: Val::Px(6.0),
+            ..default()
+        },
+        LoadoutRoot,
+    ));
+
     // bar nyawa Kraken (tersembunyi sampai bos muncul)
     commands
         .spawn((
@@ -675,13 +839,36 @@ fn on_pause_btn(pos: Vec2, win_w: f32) -> bool {
     pos.x > win_w - PAUSE_BTN - 24.0 && pos.y < PAUSE_BTN + 32.0
 }
 
+/// Apakah titik sentuh ada di tombol LARI (pojok kanan bawah)?
+fn on_boost_btn(pos: Vec2, win: Vec2) -> bool {
+    pos.x > win.x - BOOST_BTN - 48.0 && pos.y > win.y - BOOST_BTN - 48.0
+}
+
 fn input_system(
+    time: Res<Time>,
     touches: Res<Touches>,
     keys: Res<ButtonInput<KeyCode>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut joy: ResMut<Joystick>,
+    mut run: ResMut<Run>,
+    mut sfx: ResMut<SfxQueue>,
 ) {
-    let win_w = windows.single().map(|w| w.width()).unwrap_or(f32::MAX);
+    let win = windows.single().map(|w| Vec2::new(w.width(), w.height())).unwrap_or(Vec2::splat(f32::MAX));
+    let win_w = win.x;
+    let ui_btn = |p: Vec2| on_pause_btn(p, win_w) || on_boost_btn(p, win);
+
+    // boost lari: tombol LARI di layar, atau Shift di PC
+    let d = dt(&time);
+    run.boost = (run.boost - d).max(0.0);
+    run.boost_cd = (run.boost_cd - d).max(0.0);
+    let want_boost = keys.just_pressed(KeyCode::ShiftLeft)
+        || keys.just_pressed(KeyCode::ShiftRight)
+        || touches.iter_just_pressed().any(|t| on_boost_btn(t.position(), win));
+    if want_boost && run.boost_cd <= 0.0 {
+        run.boost = BOOST_TIME;
+        run.boost_cd = BOOST_CD;
+        sfx.0.push(Snd::Boost);
+    }
     if let Some(id) = joy.id {
         if let Some(t) = touches.get_pressed(id) {
             joy.current = t.position();
@@ -693,8 +880,8 @@ fn input_system(
         // jari baru, atau jari yang masih menempel dari layar sebelumnya (mis. habis pilih kartu)
         let t = touches
             .iter_just_pressed()
-            .find(|t| !on_pause_btn(t.position(), win_w))
-            .or_else(|| touches.iter().find(|t| !on_pause_btn(t.position(), win_w)));
+            .find(|t| !ui_btn(t.position()))
+            .or_else(|| touches.iter().find(|t| !ui_btn(t.position())));
         if let Some(t) = t {
             joy.id = Some(t.id());
             joy.origin = t.position();
@@ -760,14 +947,32 @@ fn move_player(
     time: Res<Time>,
     joy: Res<Joystick>,
     build: Res<Build>,
+    run: Res<Run>,
+    art: Res<Art>,
+    mut commands: Commands,
     mut q: Query<(&mut Transform, &mut Player, &mut Sprite)>,
 ) {
     let Ok((mut tf, mut p, mut sprite)) = q.single_mut() else { return };
     let d = dt(&time);
-    let speed = 62.0 * (1.0 + 0.1 * build.sail as f32);
+    let mut speed = 62.0 * (1.0 + 0.1 * build.sail as f32);
+    let boosting = run.boost > 0.0;
+    let mut target = joy.dir * speed;
+    if boosting {
+        // boost: kecepatan penuh ke arah joystick, atau lurus ke depan kalau joystick diam
+        speed *= BOOST_MULT;
+        let dir = if joy.dir != Vec2::ZERO { joy.dir.normalize() } else { (tf.rotation * Vec3::Y).truncate() };
+        target = dir * speed;
+        // buih di belakang kapal
+        let back = tf.translation.truncate() - dir * 7.0;
+        commands.spawn((
+            Sprite { image: art.pearl.clone(), ..default() },
+            Transform::from_xyz(back.x, back.y, 0.8).with_scale(Vec3::splat(1.5)),
+            Flash { life: 0.35, max: 0.35 },
+            GameEntity,
+        ));
+    }
     // kecepatan dikejar pelan-pelan: belok dan berhenti terasa seperti kapal, bukan mobil-mobilan
-    let target = joy.dir * speed;
-    let k = 1.0 - (-9.0 * d).exp();
+    let k = 1.0 - (-(if boosting { 18.0 } else { 9.0 }) * d).exp();
     let dv = (target - p.vel) * k;
     p.vel += dv;
     tf.translation += (p.vel * d).extend(0.0);
@@ -1012,6 +1217,7 @@ fn weapons(
     build: Res<Build>,
     art: Res<Art>,
     mut rng: ResMut<Rng>,
+    mut sfx: ResMut<SfxQueue>,
     mut commands: Commands,
     player: Query<&Transform, With<Player>>,
     enemies: Query<(&Transform, &Enemy), Without<Player>>,
@@ -1047,6 +1253,7 @@ fn weapons(
             let lvl = build.cannon as f32;
             run.cannon_cd = 1.1 - 0.1 * lvl;
             let shots = 1 + (build.cannon as i32 - 1) / 2;
+            sfx.0.push(Snd::Shoot);
             let base = (t - pp).normalize_or_zero();
             for k in 0..shots {
                 let off = (k as f32 - (shots - 1) as f32 / 2.0) * 0.16;
@@ -1064,6 +1271,7 @@ fn weapons(
             Some(t) => (t - pp).normalize_or_zero(),
             None => facing,
         };
+        sfx.0.push(Snd::Harpoon);
         let pierce = 2 + build.harpoon as i32 / 2;
         spawn_bullet(&mut commands, art.harpoon.clone(), pp, dir * 280.0, 22.0 + 8.0 * lvl, 0.8, pierce, 4.0);
     }
@@ -1078,6 +1286,7 @@ fn weapons(
         if !cands.is_empty() {
             let lvl = build.whirl as f32;
             run.whirl_cd = 4.2 - 0.35 * lvl;
+            sfx.0.push(Snd::Whirl);
             let c = cands[rng.below(cands.len())];
             let radius = 26.0 + 4.0 * lvl;
             commands.spawn((
@@ -1210,6 +1419,7 @@ fn bolts(
     build: Res<Build>,
     art: Res<Art>,
     mut rng: ResMut<Rng>,
+    mut sfx: ResMut<SfxQueue>,
     mut commands: Commands,
     player: Query<&Transform, With<Player>>,
     mut enemies: Query<(Entity, &Transform, &mut Enemy), Without<Player>>,
@@ -1232,6 +1442,7 @@ fn bolts(
         return; // tunggu sampai ada musuh dekat
     }
     let lvl = build.bolt as f32;
+    sfx.0.push(Snd::Bolt);
     run.bolt_cd = 3.2 - 0.35 * lvl;
     for i in (1..cands.len()).rev() {
         let j = rng.below(i + 1);
@@ -1258,6 +1469,7 @@ fn mines(
     mut run: ResMut<Run>,
     build: Res<Build>,
     art: Res<Art>,
+    mut sfx: ResMut<SfxQueue>,
     mut commands: Commands,
     player: Query<&Transform, With<Player>>,
     mut mine_q: Query<(Entity, &Transform, &mut Mine)>,
@@ -1303,6 +1515,7 @@ fn mines(
                 en.flash = 0.1;
             }
         }
+        sfx.0.push(Snd::Boom);
         commands.spawn((
             Sprite {
                 image: art.boom.clone(),
@@ -1314,6 +1527,78 @@ fn mines(
             GameEntity,
         ));
         commands.entity(e).despawn();
+    }
+}
+
+/// Pedang: mengibas busur di depan kapal, lalu melepas ombak yang menembus musuh.
+fn sword(
+    time: Res<Time>,
+    mut run: ResMut<Run>,
+    build: Res<Build>,
+    art: Res<Art>,
+    mut sfx: ResMut<SfxQueue>,
+    mut commands: Commands,
+    player: Query<&Transform, With<Player>>,
+    mut enemies: Query<(&Transform, &mut Enemy), Without<Player>>,
+) {
+    if build.sword == 0 {
+        return;
+    }
+    let Ok(ptf) = player.single() else { return };
+    let pp = ptf.translation.truncate();
+    run.sword_cd -= dt(&time);
+    if run.sword_cd > 0.0 {
+        return;
+    }
+    // arah kibasan: musuh terdekat; tidak ada musuh dekat = tunggu
+    let target = enemies
+        .iter()
+        .map(|(t, _)| t.translation.truncate())
+        .filter(|p| p.distance(pp) <= 120.0)
+        .min_by(|a, b| a.distance_squared(pp).partial_cmp(&b.distance_squared(pp)).unwrap());
+    let Some(target) = target else { return };
+    let dir = (target - pp).normalize_or_zero();
+    if dir == Vec2::ZERO {
+        return;
+    }
+    let lvl = build.sword as f32;
+    run.sword_cd = 2.6 - 0.22 * lvl;
+    sfx.0.push(Snd::Sword);
+
+    // kibasan: semua musuh di busur depan kapal
+    let range = 36.0 + 3.0 * lvl;
+    let dmg = 14.0 + 5.0 * lvl;
+    for (t, mut en) in &mut enemies {
+        let to = t.translation.truncate() - pp;
+        if to.length() - en.radius < range && to.normalize_or_zero().dot(dir) > 0.2 {
+            en.hp -= dmg;
+            en.flash = 0.1;
+        }
+    }
+    let ang = dir.to_angle() - PI / 2.0;
+    commands.spawn((
+        Sprite {
+            image: art.slash.clone(),
+            custom_size: Some(Vec2::new(range * 2.0, range)),
+            ..default()
+        },
+        Transform::from_xyz(pp.x + dir.x * range * 0.45, pp.y + dir.y * range * 0.45, 6.0)
+            .with_rotation(Quat::from_rotation_z(ang)),
+        Flash { life: 0.18, max: 0.18 },
+        GameEntity,
+    ));
+
+    // ombak: melaju ke depan dan menembus semua musuh di jalurnya (sekali kena per musuh)
+    let waves = 1 + build.sword as i32 / 3;
+    for k in 0..waves {
+        let a = dir.to_angle() + (k as f32 - (waves - 1) as f32 / 2.0) * 0.5;
+        let v = Vec2::from_angle(a);
+        spawn_bullet(&mut commands, art.wave.clone(), pp + v * 14.0, v * 150.0, 7.0 + 3.0 * lvl, 1.0, 99, 11.0);
+    }
+    if build.sword >= 4 {
+        // level 4 ke atas: ombak juga ke belakang
+        let v = -dir;
+        spawn_bullet(&mut commands, art.wave.clone(), pp + v * 14.0, v * 150.0, 7.0 + 3.0 * lvl, 1.0, 99, 11.0);
     }
 }
 
@@ -1336,6 +1621,7 @@ fn flash_fx(
 
 // ------------------------------------------------------------------ kena musuh, mati, mutiara
 fn contact_damage(
+    mut sfx: ResMut<SfxQueue>,
     mut run: ResMut<Run>,
     mut next: ResMut<NextState<GameState>>,
     mut player: Query<(&Transform, &mut Player), Without<Enemy>>,
@@ -1349,6 +1635,7 @@ fn contact_damage(
                 p.hp -= e.dmg;
                 p.hurt = 0.6;
                 run.shake = 0.3;
+                sfx.0.push(Snd::Hurt);
                 break;
             }
         }
@@ -1359,6 +1646,7 @@ fn contact_damage(
 }
 
 fn reap_enemies(
+    mut sfx: ResMut<SfxQueue>,
     mut commands: Commands,
     art: Res<Art>,
     mut run: ResMut<Run>,
@@ -1374,6 +1662,7 @@ fn reap_enemies(
         if en.hp <= 0.0 {
             commands.entity(e).despawn();
             run.kills += 1;
+            sfx.0.push(Snd::Kill);
             let big = en.xp >= 5;
             commands.spawn((
                 Sprite {
@@ -1403,6 +1692,7 @@ fn reap_enemies(
 }
 
 fn gems(
+    mut sfx: ResMut<SfxQueue>,
     time: Res<Time>,
     build: Res<Build>,
     mut run: ResMut<Run>,
@@ -1421,6 +1711,9 @@ fn gems(
             run.xp += g.xp;
             if g.heal > 0.0 {
                 pl.hp = (pl.hp + g.heal).min(build.max_hp());
+                sfx.0.push(Snd::Heal);
+            } else {
+                sfx.0.push(Snd::Pickup);
             }
             commands.entity(e).despawn();
             continue;
@@ -1438,7 +1731,7 @@ fn gems(
     }
 }
 
-fn level_check(mut run: ResMut<Run>, mut next: ResMut<NextState<GameState>>) {
+fn level_check(mut run: ResMut<Run>, mut sfx: ResMut<SfxQueue>, mut next: ResMut<NextState<GameState>>) {
     // jangan menimpa GameOver / Victory yang baru ditetapkan di frame yang sama
     if !matches!(*next, NextState::Unchanged) {
         return;
@@ -1447,6 +1740,7 @@ fn level_check(mut run: ResMut<Run>, mut next: ResMut<NextState<GameState>>) {
         run.xp -= run.xp_next;
         run.level += 1;
         run.xp_next = xp_needed(run.level);
+        sfx.0.push(Snd::LevelUp);
         next.set(GameState::LevelUp);
     }
 }
@@ -1505,6 +1799,65 @@ fn boss_bar(
     }
 }
 
+fn boost_ui(
+    run: Res<Run>,
+    mut cool: Query<&mut Node, With<BoostCool>>,
+    mut btn: Query<&mut BackgroundColor, With<BoostBtn>>,
+    mut text: Query<&mut TextColor, With<BoostText>>,
+) {
+    if let Ok(mut n) = cool.single_mut() {
+        n.height = Val::Percent((run.boost_cd / BOOST_CD * 100.0).clamp(0.0, 100.0));
+    }
+    let ready = run.boost_cd <= 0.0;
+    let active = run.boost > 0.0;
+    if let Ok(mut b) = btn.single_mut() {
+        b.0 = if active {
+            Color::srgba(0.95, 0.75, 0.20, 0.85)
+        } else if ready {
+            Color::srgba(0.10, 0.45, 0.70, 0.80)
+        } else {
+            Color::srgba(0.10, 0.25, 0.38, 0.70)
+        };
+    }
+    if let Ok(mut t) = text.single_mut() {
+        t.0 = if ready || active { Color::WHITE } else { Color::srgb(0.65, 0.75, 0.85) };
+    }
+}
+
+/// Deretan ikon senjata dan pasif yang dipakai, lengkap dengan levelnya (kanan atas).
+fn loadout_ui(
+    build: Res<Build>,
+    art: Res<Art>,
+    mut commands: Commands,
+    root: Query<Entity, With<LoadoutRoot>>,
+) {
+    if !build.is_changed() {
+        return;
+    }
+    let Ok(root) = root.single() else { return };
+    commands.entity(root).despawn_related::<Children>();
+    commands.entity(root).with_children(|r| {
+        for u in Upgrade::ALL {
+            let lvl = u.level(&build);
+            if lvl == 0 {
+                continue;
+            }
+            r.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|c| {
+                c.spawn((
+                    ImageNode::new(art.icons[u.index()].clone()),
+                    Node { width: Val::Px(26.0), height: Val::Px(26.0), ..default() },
+                ));
+                c.spawn((Text::new(format!("{lvl}")), font(14.0), TextColor(Color::WHITE)));
+            });
+        }
+    });
+}
+
 // ------------------------------------------------------------------ jeda
 fn pause_input(
     keys: Res<ButtonInput<KeyCode>>,
@@ -1512,6 +1865,7 @@ fn pause_input(
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     state: Res<State<GameState>>,
+    mut sfx: ResMut<SfxQueue>,
     mut next: ResMut<NextState<GameState>>,
 ) {
     let win_w = windows.single().map(|w| w.width()).unwrap_or(f32::MAX);
@@ -1522,6 +1876,7 @@ fn pause_input(
     match state.get() {
         GameState::Playing => {
             if key || on_btn {
+                sfx.0.push(Snd::Click);
                 next.set(GameState::Paused);
             }
         }
@@ -1629,6 +1984,8 @@ fn levelup_enter(
 
             for (i, u) in pool.iter().enumerate() {
                 let lvl = u.level(&build);
+                let passive = matches!(u, Upgrade::Sail | Upgrade::Hull | Upgrade::Net);
+                let bar = format!("{}{}", "#".repeat(lvl as usize + 1), "-".repeat((u.max() - lvl - 1) as usize));
                 root.spawn((
                     Node {
                         position_type: PositionType::Absolute,
@@ -1643,9 +2000,14 @@ fn levelup_enter(
                         padding: UiRect::all(Val::Px(8.0)),
                         ..default()
                     },
-                    BackgroundColor(Color::srgb(0.12, 0.28, 0.42)),
+                    BackgroundColor(if passive { Color::srgb(0.12, 0.34, 0.28) } else { Color::srgb(0.12, 0.28, 0.42) }),
                 ))
                 .with_children(|c| {
+                    c.spawn((
+                        Text::new(if lvl == 0 { "BARU!" } else { if passive { "PASIF" } else { "SENJATA" } }),
+                        font(14.0),
+                        TextColor(if lvl == 0 { Color::srgb(1.0, 0.9, 0.3) } else { Color::srgb(0.6, 0.75, 0.85) }),
+                    ));
                     c.spawn((
                         ImageNode::new(art.icons[u.index()].clone()),
                         Node { width: Val::Px(48.0), height: Val::Px(48.0), ..default() },
@@ -1655,6 +2017,7 @@ fn levelup_enter(
                         font(22.0),
                         TextColor(Color::WHITE),
                     ));
+                    c.spawn((Text::new(bar), font(16.0), TextColor(Color::srgb(1.0, 0.85, 0.3))));
                     c.spawn((
                         Text::new(u.desc()),
                         font(15.0),
@@ -1685,6 +2048,7 @@ fn levelup_input(
     mut commands: Commands,
     run: Res<Run>,
     mut build: ResMut<Build>,
+    mut sfx: ResMut<SfxQueue>,
     ui: Query<Entity, With<LevelUpUi>>,
     mut player: Query<&mut Player>,
     mut next: ResMut<NextState<GameState>>,
@@ -1714,6 +2078,7 @@ fn levelup_input(
 
     if let Some(i) = pick {
         let u = run.choices[i];
+        sfx.0.push(Snd::Click);
         u.apply(&mut build);
         if u == Upgrade::Hull {
             if let Ok(mut p) = player.single_mut() {
@@ -1762,13 +2127,15 @@ fn stats_text(run: &Run) -> String {
     format!("Bertahan {:02}:{:02}   Level {}   Musuh dikalahkan {}", secs / 60, secs % 60, run.level, run.kills)
 }
 
-fn game_over_screen(mut commands: Commands, mut run: ResMut<Run>) {
+fn game_over_screen(mut commands: Commands, mut run: ResMut<Run>, mut sfx: ResMut<SfxQueue>) {
     run.end_timer = 0.7;
+    sfx.0.push(Snd::Lose);
     end_screen(&mut commands, "KAPAL TENGGELAM", Color::srgb(1.0, 0.4, 0.4), stats_text(&run));
 }
 
-fn victory_screen(mut commands: Commands, mut run: ResMut<Run>) {
+fn victory_screen(mut commands: Commands, mut run: ResMut<Run>, mut sfx: ResMut<SfxQueue>) {
     run.end_timer = 0.7;
+    sfx.0.push(Snd::Win);
     end_screen(&mut commands, "KRAKEN KALAH! KAMU MENANG", Color::srgb(1.0, 0.9, 0.4), stats_text(&run));
 }
 
@@ -1809,6 +2176,65 @@ fn end_input(
     }
     spawn_player(&mut commands, &art);
     next.set(GameState::Playing);
+}
+
+// ------------------------------------------------------------------ suara
+// Dibuat sebagai fitur Cargo "sound" (aktif secara default). Tanpa fitur ini game tetap jalan, hanya diam.
+#[cfg(feature = "sound")]
+mod sound {
+    use super::*;
+    use bevy::audio::{AudioPlayer, AudioSource, PlaybackSettings, Volume};
+
+    #[derive(Resource)]
+    struct Bank(Vec<Handle<AudioSource>>);
+
+    pub fn plugin(app: &mut App) {
+        app.add_systems(Startup, load).add_systems(Update, play);
+    }
+
+    fn load(mut commands: Commands, assets: Res<AssetServer>) {
+        let clips = Snd::ALL
+            .iter()
+            .map(|s| assets.load::<AudioSource>(format!("sfx/{}.wav", s.file())))
+            .collect();
+        commands.insert_resource(Bank(clips));
+    }
+
+    fn play(
+        time: Res<Time>,
+        bank: Option<Res<Bank>>,
+        mut queue: ResMut<SfxQueue>,
+        mut last: Local<Vec<f32>>,
+        mut commands: Commands,
+    ) {
+        let now = time.elapsed_secs();
+        if last.len() != Snd::ALL.len() {
+            *last = vec![-10.0; Snd::ALL.len()];
+        }
+        let pending: Vec<Snd> = queue.0.drain(..).collect();
+        let Some(bank) = bank else { return };
+        for s in pending {
+            let i = Snd::ALL.iter().position(|x| *x == s).unwrap_or(0);
+            let (vol, gap) = s.tune();
+            if now - last[i] < gap {
+                continue;
+            }
+            last[i] = now;
+            commands.spawn((
+                AudioPlayer::new(bank.0[i].clone()),
+                PlaybackSettings::DESPAWN.with_volume(Volume::Linear(vol)),
+            ));
+        }
+    }
+}
+
+#[cfg(not(feature = "sound"))]
+mod sound {
+    use super::*;
+
+    pub fn plugin(app: &mut App) {
+        app.add_systems(Update, |mut queue: ResMut<SfxQueue>| queue.0.clear());
+    }
 }
 
 // ------------------------------------------------------------------ tes tanpa layar
@@ -1897,7 +2323,7 @@ mod tests {
         run(&mut app, 3);
         assert_eq!(state(&app), GameState::Playing);
         let b = app.world().resource::<Build>();
-        let total = b.cannon + b.harpoon + b.anchor + b.whirl + b.bolt + b.mine + b.sail + b.hull + b.net;
+        let total = b.cannon + b.harpoon + b.anchor + b.whirl + b.bolt + b.mine + b.sword + b.sail + b.hull + b.net;
         assert_eq!(total, 2, "tepat satu upgrade harus bertambah");
         assert_eq!(count::<LevelUpUi>(&mut app), 0);
     }
@@ -1957,6 +2383,7 @@ mod tests {
             b.whirl = 6;
             b.bolt = 6;
             b.mine = 6;
+            b.sword = 6;
             b.sail = 5;
             b.hull = 5;
             b.net = 5;
@@ -1990,6 +2417,45 @@ mod tests {
         run(&mut app, 3);
         let mut q = app.world_mut().query::<&Enemy>();
         assert!(q.iter(app.world()).any(|e| e.hp < 500.0), "ranjau tidak melukai musuh");
+    }
+
+    #[test]
+    fn pedang_mengibas_dan_membuat_ombak() {
+        let mut app = test_app();
+        run(&mut app, 3);
+        app.world_mut().resource_mut::<Build>().sword = 4;
+        app.world_mut().resource_mut::<Run>().sword_cd = 0.0;
+        app.world_mut().spawn((
+            Sprite::from_image(Handle::<Image>::default()),
+            Transform::from_xyz(30.0, 0.0, 3.0),
+            Enemy { kind: Kind::Jelly, hp: 500.0, speed: 0.0, dmg: 0.0, radius: 6.0, xp: 1, flash: 0.0, hit_cd: 0.0, phase: 0.0 },
+            GameEntity,
+        ));
+        run(&mut app, 2);
+        let mut q = app.world_mut().query::<&Enemy>();
+        assert!(q.iter(app.world()).any(|e| e.hp < 500.0), "kibasan tidak mengenai musuh");
+        assert!(count::<Bullet>(&mut app) >= 2, "ombak tidak muncul (depan dan belakang di level 4)");
+    }
+
+    #[test]
+    fn boost_lari_mempercepat_lalu_butuh_jeda() {
+        let mut app = test_app();
+        run(&mut app, 3);
+        app.world_mut().resource_mut::<Press>().0 = Some(KeyCode::ShiftLeft);
+        run(&mut app, 20);
+        {
+            let r = app.world().resource::<Run>();
+            assert!(r.boost > 0.0, "boost tidak menyala");
+            assert!(r.boost_cd > 0.0, "boost harus punya jeda");
+        }
+        let mut q = app.world_mut().query::<&Player>();
+        let speed = q.iter(app.world()).next().map(|p| p.vel.length()).unwrap_or(0.0);
+        assert!(speed > 60.0, "kapal tidak melaju saat boost: {speed}");
+        // boost habis, jeda belum selesai: tekan lagi tidak berpengaruh
+        run(&mut app, 80);
+        app.world_mut().resource_mut::<Press>().0 = Some(KeyCode::ShiftLeft);
+        run(&mut app, 2);
+        assert!(app.world().resource::<Run>().boost <= 0.0, "boost menyala padahal masih jeda");
     }
 
     #[test]
@@ -2215,9 +2681,10 @@ mod sim {
         if !smart {
             return rng.below(choices.len());
         }
-        const PRIO: [Upgrade; 9] = [
+        const PRIO: [Upgrade; 10] = [
             Upgrade::Cannon,
             Upgrade::Bolt,
+            Upgrade::Sword,
             Upgrade::Mine,
             Upgrade::Harpoon,
             Upgrade::Whirl,
