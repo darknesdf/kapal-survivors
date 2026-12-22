@@ -68,3 +68,13 @@ Butuh Rust terbaru (Bevy 0.20 minta 1.97.1 atau lebih baru).
 Suara, menu utama, simpan skor, daftar senjata di HUD, panah arah Kraken, bajak laut yang menembak, ukuran UI mengikuti kerapatan layar, animasi gerak musuh.
 
 Catatan: tombol Back Android belum diuji di HP sungguhan (tombol II di layar pasti jalan). `src/lib.rs.bak` = versi v4 sebelum perubahan ini.
+
+## Baru di v9
+
+- Grafik: garis tepi dan cahaya pada sprite, air baru, layar kapal, jejak buih (tools/enhance.py, jalankan sekali setelah make_sprites.py).
+
+## Baru di v8
+
+- Senjata: Meteor, Nova Api, Badai Es.
+- Suasana laut berganti tiap 50 detik (siang, senja, malam, badai).
+- Lebih mudah: damage musuh -35%, naik level lebih cepat, hati lebih sering, Kraken lebih lemah dan muncul di 3:30.

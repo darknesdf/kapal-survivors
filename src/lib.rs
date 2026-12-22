@@ -27,10 +27,10 @@ const BOOST_CD: f32 = 4.5; // jeda sampai boost bisa dipakai lagi (dihitung seja
 const BOOST_MULT: f32 = 1.7; // pengali kecepatan saat boost
 const BOOST_BTN: f32 = 76.0; // ukuran tombol LARI, piksel layar
 const MAX_ENEMIES: usize = 200;
-const HEART_CHANCE: f32 = 0.006; // peluang tiap musuh mati menjatuhkan hati (nyawa)
-const HEART_HEAL: f32 = 18.0;
-const BOSS_TIME: f32 = 240.0; // detik sampai Kraken muncul
-const KRAKEN_HP: f32 = 2400.0;
+const HEART_CHANCE: f32 = 0.018; // peluang tiap musuh mati menjatuhkan hati (nyawa)
+const HEART_HEAL: f32 = 25.0;
+const BOSS_TIME: f32 = 210.0; // detik sampai Kraken muncul
+const KRAKEN_HP: f32 = 1800.0;
 const SWARMS: [f32; 2] = [100.0, 170.0]; // detik munculnya gelombang hiu mengepung
 const W_MAX: u8 = 6; // level maksimal senjata
 const P_MAX: u8 = 5; // level maksimal pasif
@@ -88,6 +88,9 @@ struct Run {
     spawn_cd: f32,
     boss_spawned: bool,
     cannon_cd: f32,
+    meteor_cd: f32,
+    nova_cd: f32,
+    frost_cd: f32,
     harpoon_cd: f32,
     whirl_cd: f32,
     bolt_cd: f32,
@@ -104,7 +107,7 @@ struct Run {
 
 fn xp_needed(level: u32) -> u32 {
     let l = level as f32;
-    (3.0 + 2.2 * l * (1.0 + l * 0.12)) as u32
+    (3.0 + 1.7 * l * (1.0 + l * 0.11)) as u32
 }
 
 impl Default for Run {
@@ -118,6 +121,9 @@ impl Default for Run {
             spawn_cd: 0.3,
             boss_spawned: false,
             cannon_cd: 0.0,
+            meteor_cd: 0.5,
+            nova_cd: 0.5,
+            frost_cd: 0.5,
             harpoon_cd: 1.0,
             whirl_cd: 1.0,
             bolt_cd: 1.0,
@@ -144,6 +150,9 @@ struct Build {
     bolt: u8,
     mine: u8,
     sword: u8,
+    meteor: u8,
+    nova: u8,
+    frost: u8,
     sail: u8,
     hull: u8,
     net: u8,
@@ -151,7 +160,7 @@ struct Build {
 
 impl Default for Build {
     fn default() -> Self {
-        Self { cannon: 1, harpoon: 0, anchor: 0, whirl: 0, bolt: 0, mine: 0, sword: 0, sail: 0, hull: 0, net: 0 }
+        Self { cannon: 1, harpoon: 0, anchor: 0, whirl: 0, bolt: 0, mine: 0, sword: 0, meteor: 0, nova: 0, frost: 0, sail: 0, hull: 0, net: 0 }
     }
 }
 
@@ -173,10 +182,13 @@ enum Upgrade {
     Bolt,
     Mine,
     Sword,
+    Meteor,
+    Nova,
+    Frost,
 }
 
 impl Upgrade {
-    const ALL: [Upgrade; 10] = [
+    const ALL: [Upgrade; 13] = [
         Upgrade::Cannon,
         Upgrade::Harpoon,
         Upgrade::Anchor,
@@ -187,6 +199,9 @@ impl Upgrade {
         Upgrade::Bolt,
         Upgrade::Mine,
         Upgrade::Sword,
+        Upgrade::Meteor,
+        Upgrade::Nova,
+        Upgrade::Frost,
     ];
 
     fn index(self) -> usize {
@@ -204,6 +219,9 @@ impl Upgrade {
             Upgrade::Bolt => "Petir",
             Upgrade::Mine => "Ranjau",
             Upgrade::Sword => "Pedang",
+            Upgrade::Meteor => "Meteor",
+            Upgrade::Nova => "Nova Api",
+            Upgrade::Frost => "Badai Es",
         }
     }
     fn desc(self) -> &'static str {
@@ -218,6 +236,9 @@ impl Upgrade {
             Upgrade::Bolt => "Petir menyambar musuh acak di sekitarmu",
             Upgrade::Mine => "Ranjau ditebar di belakang kapal dan meledak saat musuh lewat",
             Upgrade::Sword => "Pedang mengibas dan melepas ombak yang menembus musuh",
+            Upgrade::Meteor => "Meteor jatuh dan meledakkan gerombolan musuh",
+            Upgrade::Nova => "Cincin api meledak di sekeliling kapal",
+            Upgrade::Frost => "Hawa beku melukai dan memperlambat musuh",
         }
     }
     fn max(self) -> u8 {
@@ -238,6 +259,9 @@ impl Upgrade {
             Upgrade::Bolt => b.bolt,
             Upgrade::Mine => b.mine,
             Upgrade::Sword => b.sword,
+            Upgrade::Meteor => b.meteor,
+            Upgrade::Nova => b.nova,
+            Upgrade::Frost => b.frost,
         }
     }
     fn apply(self, b: &mut Build) {
@@ -252,6 +276,9 @@ impl Upgrade {
             Upgrade::Bolt => b.bolt += 1,
             Upgrade::Mine => b.mine += 1,
             Upgrade::Sword => b.sword += 1,
+            Upgrade::Meteor => b.meteor += 1,
+            Upgrade::Nova => b.nova += 1,
+            Upgrade::Frost => b.frost += 1,
         }
     }
 }
@@ -329,6 +356,9 @@ impl FromWorld for Art {
                 ld("sprites/icon_bolt.png"),
                 ld("sprites/icon_mine.png"),
                 ld("sprites/icon_sword.png"),
+                ld("sprites/icon_meteor.png"),
+                ld("sprites/icon_nova.png"),
+                ld("sprites/icon_frost.png"),
             ],
         }
     }
@@ -589,6 +619,7 @@ pub fn add_game(app: &mut App) {
                 bolts,
                 mines,
                 sword,
+                new_weapons,
                 contact_damage,
                 reap_enemies,
                 gems,
@@ -599,7 +630,7 @@ pub fn add_game(app: &mut App) {
                 .chain()
                 .run_if(in_state(GameState::Playing)),
         )
-        .add_systems(Update, (joystick_visual, boost_ui, loadout_ui))
+        .add_systems(Update, (joystick_visual, boost_ui, loadout_ui, sea_theme, wake))
         .add_systems(Update, flash_fx.run_if(in_state(GameState::Playing)))
         .add_systems(
             Update,
@@ -1045,7 +1076,7 @@ fn spawn_enemy(commands: &mut Commands, art: &Art, kind: Kind, pos: Vec2, t: f32
     commands.spawn((
         Sprite::from_image(img),
         Transform::from_xyz(pos.x, pos.y, z),
-        Enemy { kind, hp, speed, dmg, radius, xp, flash: 0.0, hit_cd: 0.0, phase: rng.range(0.0, TAU) },
+        Enemy { kind, hp, speed, dmg: dmg * 0.65, radius, xp, flash: 0.0, hit_cd: 0.0, phase: rng.range(0.0, TAU) },
         GameEntity,
     ));
 }
@@ -1527,6 +1558,126 @@ fn mines(
             GameEntity,
         ));
         commands.entity(e).despawn();
+    }
+}
+
+/// Meteor, Nova Api, dan Badai Es.
+fn new_weapons(
+    time: Res<Time>,
+    mut run: ResMut<Run>,
+    build: Res<Build>,
+    art: Res<Art>,
+    mut rng: ResMut<Rng>,
+    mut sfx: ResMut<SfxQueue>,
+    mut commands: Commands,
+    player: Query<&Transform, With<Player>>,
+    mut enemies: Query<(&Transform, &mut Enemy), Without<Player>>,
+) {
+    let Ok(ptf) = player.single() else { return };
+    let pp = ptf.translation.truncate();
+    let d = dt(&time);
+    let mut blasts: Vec<(Vec2, f32, f32, Upgrade)> = Vec::new();
+    if build.meteor > 0 {
+        run.meteor_cd -= d;
+        if run.meteor_cd <= 0.0 {
+            let l = build.meteor as f32;
+            let near: Vec<Vec2> = enemies
+                .iter()
+                .map(|(t, _)| t.translation.truncate())
+                .filter(|p| p.distance(pp) < 160.0)
+                .collect();
+            if !near.is_empty() {
+                run.meteor_cd = 2.6 - 0.2 * l;
+                for _ in 0..1 + build.meteor / 2 {
+                    let i = (rng.f() * near.len() as f32) as usize % near.len();
+                    blasts.push((near[i], 26.0 + 3.0 * l, 35.0 + 12.0 * l, Upgrade::Meteor));
+                }
+            }
+        }
+    }
+    if build.nova > 0 {
+        run.nova_cd -= d;
+        if run.nova_cd <= 0.0 {
+            let l = build.nova as f32;
+            run.nova_cd = 4.0 - 0.3 * l;
+            blasts.push((pp, 50.0 + 9.0 * l, 18.0 + 9.0 * l, Upgrade::Nova));
+        }
+    }
+    if build.frost > 0 {
+        run.frost_cd -= d;
+        if run.frost_cd <= 0.0 {
+            let l = build.frost as f32;
+            run.frost_cd = 5.0 - 0.3 * l;
+            blasts.push((pp, 70.0 + 10.0 * l, 6.0 + 4.0 * l, Upgrade::Frost));
+        }
+    }
+    for (pos, radius, dmg, up) in blasts {
+        for (t, mut en) in &mut enemies {
+            if t.translation.truncate().distance(pos) < radius + en.radius {
+                en.hp -= dmg;
+                en.flash = 0.1;
+                if up == Upgrade::Frost && en.kind != Kind::Kraken {
+                    en.speed = (en.speed * 0.6).max(14.0);
+                }
+            }
+        }
+        sfx.0.push(Snd::Boom);
+        let image = match up {
+            Upgrade::Meteor => art.boom.clone(),
+            _ => art.icons[up.index()].clone(),
+        };
+        commands.spawn((
+            Sprite { image, custom_size: Some(Vec2::splat(radius * 2.0)), ..default() },
+            Transform::from_xyz(pos.x, pos.y, 6.0),
+            Flash { life: 0.35, max: 0.35 },
+            GameEntity,
+        ));
+    }
+}
+
+/// Buih di belakang kapal.
+fn wake(
+    time: Res<Time>,
+    state: Res<State<GameState>>,
+    art: Res<Art>,
+    mut cd: Local<f32>,
+    mut last: Local<Vec2>,
+    player: Query<&Transform, With<Player>>,
+    mut commands: Commands,
+) {
+    let Ok(ptf) = player.single() else { return };
+    *cd -= dt(&time);
+    if *state.get() != GameState::Playing || *cd > 0.0 {
+        return;
+    }
+    *cd = 0.06;
+    let pos = ptf.translation.truncate();
+    if pos.distance(*last) > 1.0 {
+        let back = (ptf.rotation * Vec3::Y).truncate() * -9.0;
+        commands.spawn((
+            Sprite::from_color(Color::WHITE, Vec2::splat(3.0)),
+            Transform::from_xyz(pos.x + back.x, pos.y + back.y, 1.0),
+            Flash { life: 0.6, max: 0.6 },
+            GameEntity,
+        ));
+    }
+    *last = pos;
+}
+
+/// Suasana laut berganti tiap 50 detik: siang, senja, malam, badai.
+fn sea_theme(run: Res<Run>, time: Res<Time>, mut tiles: Query<&mut Sprite, With<BgTile>>) {
+    const SEA: [Vec3; 4] = [
+        Vec3::new(1.0, 1.0, 1.0),
+        Vec3::new(1.7, 0.8, 0.75),
+        Vec3::new(0.45, 0.45, 0.95),
+        Vec3::new(0.65, 0.95, 0.7),
+    ];
+    let target = SEA[(run.time / 50.0) as usize % 4];
+    let k = (dt(&time) * 1.5).min(1.0);
+    for mut sp in &mut tiles {
+        let c = sp.color.to_srgba();
+        let v = Vec3::new(c.red, c.green, c.blue).lerp(target, k);
+        sp.color = Color::srgb(v.x, v.y, v.z);
     }
 }
 
@@ -2323,7 +2474,7 @@ mod tests {
         run(&mut app, 3);
         assert_eq!(state(&app), GameState::Playing);
         let b = app.world().resource::<Build>();
-        let total = b.cannon + b.harpoon + b.anchor + b.whirl + b.bolt + b.mine + b.sword + b.sail + b.hull + b.net;
+        let total = b.cannon + b.harpoon + b.anchor + b.whirl + b.bolt + b.mine + b.sword + b.meteor + b.nova + b.frost + b.sail + b.hull + b.net;
         assert_eq!(total, 2, "tepat satu upgrade harus bertambah");
         assert_eq!(count::<LevelUpUi>(&mut app), 0);
     }
@@ -2681,10 +2832,13 @@ mod sim {
         if !smart {
             return rng.below(choices.len());
         }
-        const PRIO: [Upgrade; 10] = [
+        const PRIO: [Upgrade; 13] = [
             Upgrade::Cannon,
             Upgrade::Bolt,
             Upgrade::Sword,
+            Upgrade::Meteor,
+            Upgrade::Nova,
+            Upgrade::Frost,
             Upgrade::Mine,
             Upgrade::Harpoon,
             Upgrade::Whirl,

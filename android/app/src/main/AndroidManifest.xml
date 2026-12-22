@@ -6,14 +6,14 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Kapal Survivors"
         android:roundIcon="@mipmap/ic_launcher"
-        android:theme="@style/Theme.AppCompat.NoActionBar"
+        android:theme="@style/Theme.Kapal"
         tools:targetApi="34">
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="layoutDirection|locale|orientation|keyboardHidden|screenSize|smallestScreenSize|density|keyboard|navigation|screenLayout|uiMode"
-            android:theme="@style/Theme.AppCompat.NoActionBar">
+            android:theme="@style/Theme.Kapal">
             <meta-data
                 android:name="android.app.lib_name"
                 android:value="kapal_survivors" />

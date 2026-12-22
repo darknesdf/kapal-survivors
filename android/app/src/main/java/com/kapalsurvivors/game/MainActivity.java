@@ -24,8 +24,7 @@ public class MainActivity extends GameActivity {
     // layar penuh, tanpa bar navigasi
     private void hideSystemUi() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android 11 ke atas: cara baru
-            getWindow().setDecorFitsSystemWindows(false);
+            // Android 11 ke atas: cara baru. Layar penuh sudah diatur di tema, jadi di sini cukup menyembunyikan bar.
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
                 controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());

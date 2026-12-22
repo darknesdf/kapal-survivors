@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Layar penuh dan latar biru laut sejak awal, supaya tata letak tidak berubah
+         tepat saat permukaan gambar game dibuat (itu penyebab layar hitam waktu pertama buka). -->
+    <style name="Theme.Kapal" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@color/laut</item>
+        <item name="android:navigationBarColor">@color/laut</item>
+        <item name="android:statusBarColor">@color/laut</item>
+    </style>
+    <color name="laut">#124D73</color>
+</resources>
